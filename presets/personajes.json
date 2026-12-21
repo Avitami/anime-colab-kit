@@ -1,0 +1,102 @@
+{
+  "libre": {
+    "nombre": "Libre / Personalizado",
+    "juego": "custom",
+    "nivel": "nivel_1",
+    "base_tags": "",
+    "outfits": {
+      "default": ""
+    }
+  },
+  "hsr_01_robin": {
+    "nombre": "Robin",
+    "juego": "hsr",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, robin (honkai: star rail), silver-white hair, halo, small white wings, gradient eyes",
+    "outfits": {
+      "default": "white and gold dress, star hair ornament, choker",
+      "alt_summer": "white and blue summer outfit, sun hat, ribbon"
+    }
+  },
+  "hsr_02_clara": {
+    "nombre": "Clara",
+    "juego": "hsr",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, clara (honkai: star rail), long white hair, bangs, red eyes, barefoot",
+    "outfits": {
+      "default": "red hooded coat, white dress, ankle wraps"
+    }
+  },
+  "hsr_03_firefly": {
+    "nombre": "Firefly",
+    "juego": "hsr",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, firefly (honkai: star rail), silver hair, side ponytails, purple eyes, black hair ribbon",
+    "outfits": {
+      "default": "school uniform, blazer, pleated skirt, tie"
+    }
+  },
+  "hsr_04_march7th": {
+    "nombre": "March 7th",
+    "juego": "hsr",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, march 7th (honkai: star rail), pink and blue hair, long hair, blue eyes, hairpins",
+    "outfits": {
+      "default": "white and pink dress, camera strap, thighhighs"
+    }
+  },
+  "hsr_05_yunli": {
+    "nombre": "Yunli",
+    "juego": "hsr",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, yunli (honkai: star rail), dark hair, twin buns, red eyes, hair ornaments",
+    "outfits": {
+      "default": "red and white martial arts outfit, sash, gauntlets"
+    }
+  },
+  "gi_06_furina": {
+    "nombre": "Furina",
+    "juego": "genshin",
+    "nivel": "nivel_2",
+    "base_tags": "1girl, furina (genshin impact), short blue hair, ahoge, heterochromia, blue and cyan eyes",
+    "outfits": {
+      "default": "blue and white suit, top hat, shorts, capelet"
+    }
+  },
+  "gi_07_lumine": {
+    "nombre": "Lumine",
+    "juego": "genshin",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, lumine (genshin impact), short blonde hair, braided crown, golden eyes, white flowers",
+    "outfits": {
+      "default": "white and gold dress, scarf, long gloves"
+    }
+  },
+  "zzz_08_corin": {
+    "nombre": "Corin Wickes",
+    "juego": "zzz",
+    "nivel": "nivel_2",
+    "base_tags": "1girl, corin wickes (zenless zone zero), dark green hair, twin tails, bangs, stitches",
+    "outfits": {
+      "default": "black and white maid uniform, frilled apron, cap"
+    }
+  },
+  "zzz_09_belle": {
+    "nombre": "Belle",
+    "juego": "zzz",
+    "nivel": "nivel_1",
+    "base_tags": "1girl, belle (zenless zone zero), dark blue hair, short hair, purple eyes, goggles on head",
+    "outfits": {
+      "default": "cropped jacket, casual top, shorts, headphones"
+    }
+  },
+  "ww_10_jinhsi": {
+    "nombre": "Jinhsi",
+    "juego": "wuwa",
+    "nivel": "nivel_2",
+    "base_tags": "1girl, jinhsi (wuthering waves), long silver hair, amber eyes, dragon horns, hair ornaments",
+    "outfits": {
+      "default": "white and gold robe, long sleeves, ribbons"
+    }
+  }
+}
