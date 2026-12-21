@@ -199,3 +199,145 @@ def generar_imagen(
 
     registrar_metadata(rutas, nombre_archivo, payload)
     return imagen, ruta_img
+
+import re
+
+_TRADUCTOR_CPU = None
+_TOKENIZER_CPU = None
+
+DICCIONARIO_ANIME_ES = {
+    "plano general": "full body",
+    "cuerpo completo": "full body",
+    "plano medio": "upper body",
+    "primer plano": "close-up, portrait",
+    "atardecer": "sunset, golden hour, warm lighting",
+    "amanecer": "sunrise, morning light, soft rays",
+    "noche": "night, moonlight, stars",
+    "lluvia": "rain, wet, reflections",
+    "playa": "beach, ocean waves, sand",
+    "ciudad": "cityscape, street, depth of field",
+    "bosque": "forest, sunlight through trees",
+    "cafeteria": "cafe, cozy interior, warm lights",
+    "sonrisa": "smile, gentle smile",
+    "sonrisa suave": "gentle smile, slight blush",
+    "mirando a camara": "looking at viewer",
+    "mirando a cámara": "looking at viewer",
+    "sentada": "sitting",
+    "de pie": "standing",
+    "uniforme escolar": "school uniform, blazer, pleated skirt",
+    "vestido": "dress",
+    "traje de bano": "swimsuit",
+    "traje de baño": "swimsuit",
+}
+
+TAGS_BLOQUEADOS_ESTILO = {
+    "3d",
+    "3d render",
+    "photorealistic",
+    "photo",
+    "realistic",
+    "hyperrealistic",
+    "cgi",
+    "unreal engine",
+    "watermark",
+    "text",
+}
+
+PALABRAS_BLOQUEADAS_SEGURIDAD = {
+}
+
+
+def _normalizar_texto(texto):
+    texto = (texto or "").strip().lower()
+    return re.sub(r"\s+", " ", texto)
+
+
+def _cargar_traductor_cpu(model_id="Helsinki-NLP/opus-mt-es-en"):
+    global _TRADUCTOR_CPU, _TOKENIZER_CPU
+    if _TRADUCTOR_CPU is not None and _TOKENIZER_CPU is not None:
+        return _TOKENIZER_CPU, _TRADUCTOR_CPU
+    try:
+        from transformers import MarianMTModel, MarianTokenizer
+
+        tokenizer = MarianTokenizer.from_pretrained(model_id)
+        model = MarianMTModel.from_pretrained(model_id)
+        model.to("cpu")
+        model.eval()
+        _TOKENIZER_CPU = tokenizer
+        _TRADUCTOR_CPU = model
+        return _TOKENIZER_CPU, _TRADUCTOR_CPU
+    except Exception:
+        return None, None
+
+
+def filtrar_prompt_seguro(texto):
+    """Limpia términos bloqueados y devuelve (texto_limpio, bloqueados_encontrados)."""
+    partes = [p.strip() for p in re.split(r"[,;]+", texto or "") if p.strip()]
+    limpias = []
+    bloqueados = []
+
+    for parte in partes:
+        low = parte.lower()
+        tokens = set(re.findall(r"[a-z0-9_]+", low))
+        if (
+            low in TAGS_BLOQUEADOS_ESTILO
+            or low in PALABRAS_BLOQUEADAS_SEGURIDAD
+            or (tokens & PALABRAS_BLOQUEADAS_SEGURIDAD)
+        ):
+            bloqueados.append(parte)
+            continue
+        limpias.append(parte)
+
+    return ", ".join(limpias), bloqueados
+
+
+def traducir_idea_a_tags(texto_es, usar_modelo_cpu=False, max_tags=14):
+    """Convierte una idea en español a tags en inglés en CPU sin usar VRAM."""
+    limpio = _normalizar_texto(texto_es)
+    if not limpio:
+        return "", "vacio", []
+
+    tags_detectados = []
+    restante = limpio
+
+    for es_key, en_tags in DICCIONARIO_ANIME_ES.items():
+        if es_key in restante:
+            tags_detectados.extend(t.strip() for t in en_tags.split(","))
+            restante = restante.replace(es_key, " ")
+
+    restante = re.sub(r"\s+", " ", restante).strip(" ,.")
+
+    modo = "diccionario"
+    if restante and usar_modelo_cpu:
+        tokenizer, model = _cargar_traductor_cpu()
+        if tokenizer is not None and model is not None:
+            try:
+                with torch.no_grad():
+                    tokens = tokenizer([restante], return_tensors="pt", padding=True, truncation=True)
+                    trad = model.generate(**tokens, max_new_tokens=64)
+                    texto_en = tokenizer.decode(trad[0], skip_special_tokens=True)
+                modo = "marian_cpu+diccionario"
+                for parte in re.split(r"[,;/]+", texto_en):
+                    tag = re.sub(r"^(a|an|the)\s+", "", parte.strip().lower())
+                    if tag:
+                        tags_detectados.append(tag)
+            except Exception:
+                modo = "diccionario_fallback"
+
+    if not tags_detectados and restante:
+        tags_detectados.append(restante)
+
+    vistos = set()
+    candidatos = []
+    for tag in tags_detectados:
+        t = re.sub(r"\s+", " ", tag).strip().lower()
+        if not t or t in vistos:
+            continue
+        vistos.add(t)
+        candidatos.append(t)
+        if len(candidatos) >= max_tags:
+            break
+
+    tags_filtrados, bloqueados = filtrar_prompt_seguro(", ".join(candidatos))
+    return tags_filtrados, modo, bloqueados
+
