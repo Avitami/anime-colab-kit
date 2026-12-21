@@ -1,0 +1,14 @@
+{
+  "calidad_base": "masterpiece, best quality, absurdres",
+  "estilo_global": "anime style, soft cel shading, thin clean lineart, pastel blue and white palette, warm sunlight, soft bloom",
+  "negative_prompt": "lowres, bad anatomy, bad hands, extra fingers, missing fingers, watermark, text, signature, blurry, 3d, thick black outlines, cropped",
+  "defaults": {
+    "encuadre": "upper body",
+    "width": 768,
+    "height": 1024,
+    "steps": 22,
+    "guidance_scale": 6.5,
+    "lora_archivo": "estilo_base.safetensors",
+    "lora_escala": 0.75
+  }
+}
