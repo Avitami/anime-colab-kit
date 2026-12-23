@@ -1,5 +1,6 @@
 from functools import lru_cache
 import re
+import unicodedata
 import torch
 
 from .safety import filtrar_prompt_seguro
@@ -7,41 +8,373 @@ from .safety import filtrar_prompt_seguro
 _TRADUCTOR_CPU = None
 _TOKENIZER_CPU = None
 
-DICCIONARIO_ANIME_ES = {
+_STOPWORDS_EN = frozenset({
+    "a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "with",
+    "from", "by", "is", "are", "was", "were", "be", "been", "being", "she", "he",
+    "it", "they", "them", "her", "his", "their", "this", "that", "very", "just",
+    "some", "into", "out", "over", "under", "around", "while", "during",
+})
+
+# Vocabulario SFW (claves normalizadas sin tildes ni mayúsculas).
+DICCIONARIO_SFW_ES = {
+    # Encuadres y composición
     "plano general": "full body",
     "cuerpo completo": "full body",
     "plano medio": "upper body",
+    "medio cuerpo": "upper body",
     "primer plano": "close-up, portrait",
-    "atardecer": "sunset, golden hour, warm lighting",
-    "amanecer": "sunrise, morning light, soft rays",
-    "noche": "night, moonlight, stars",
-    "lluvia": "rain, wet, reflections",
-    "playa": "beach, ocean waves, sand",
-    "ciudad": "cityscape, street, depth of field",
-    "bosque": "forest, sunlight through trees",
-    "cafeteria": "cafe, cozy interior, warm lights",
-    "sonrisa": "smile, gentle smile",
-    "sonrisa suave": "gentle smile, slight blush",
-    "mirando a camara": "looking at viewer",
-    "mirando a cámara": "looking at viewer",
+    "retrato": "portrait, upper body",
+    "desde arriba": "from above, high angle",
+    "desde abajo": "from below, low angle",
+    "vista lateral": "profile, side view",
+    "de espaldas": "from behind, back",
+    "enfoque suave": "depth of field, bokeh",
+    "simetria": "symmetrical",
+    "centrado": "centered",
+
+    # Poses y acciones
     "sentada": "sitting",
+    "sentado": "sitting",
     "de pie": "standing",
+    "caminando": "walking",
+    "corriendo": "running",
+    "saltando": "jumping",
+    "arrodillada": "kneeling",
+    "acostada": "lying, on back",
+    "apoyada": "leaning",
+    "estirandose": "stretching",
+    "saludando": "waving",
+    "bailando": "dancing",
+    "girando": "spinning",
+    "leyendo": "reading, book",
+    "durmiendo": "sleeping, eyes closed",
+    "tomando cafe": "holding cup, drinking",
+    "brazos cruzados": "crossed arms",
+    "manos en caderas": "hands on hips",
+    "manos en bolsillos": "hands in pockets",
+    "mirando a camara": "looking at viewer",
+    "mirando hacia arriba": "looking up",
+    "mirando hacia abajo": "looking down",
+    "mirando a un lado": "looking away",
+    "cabeza inclinada": "head tilt",
+
+    # Expresiones y emociones
+    "sonrisa": "smile",
+    "sonrisa suave": "gentle smile, light blush",
+    "sonrisa timida": "shy, light blush, smile",
+    "risa": "laughing, open mouth",
+    "seria": "serious, expressionless",
+    "enojada": "annoyed, pout",
+    "puchero": "pout",
+    "sorprendida": "surprised, wide eyes",
+    "triste": "sad, downcast eyes",
+    "cansada": "exhausted, half-closed eyes",
+    "sonrojada": "blush, embarrassed",
+    "guino": "wink",
+    "ojos cerrados": "closed eyes",
+
+    # Ropa y accesorios SFW
     "uniforme escolar": "school uniform, blazer, pleated skirt",
     "vestido": "dress",
+    "vestido blanco": "white dress",
+    "vestido negro": "black dress",
+    "vestido rojo": "red dress",
+    "vestido azul": "blue dress",
     "traje de bano": "swimsuit",
-    "traje de baño": "swimsuit",
+    "bikini": "bikini",
+    "falda": "skirt",
+    "falda plisada": "pleated skirt",
+    "pantalones cortos": "shorts",
+    "jeans": "denim, pants",
+    "chaqueta": "jacket",
+    "sudadera": "hoodie",
+    "sueter": "sweater, knitwear",
+    "abrigo": "coat",
+    "camisa": "shirt",
+    "blusa": "blouse",
+    "delantal": "apron",
+    "medias": "socks",
+    "calcetines largos": "thighhighs",
+    "medias negras": "pantyhose, black pantyhose",
+    "botas": "boots",
+    "zapatos": "shoes",
+    "sandalias": "sandals",
+    "descalza": "barefoot",
+    "guantes": "gloves",
+    "bufanda": "scarf",
+    "sombrero": "hat",
+    "boina": "beret",
+    "auriculares": "headphones",
+    "lentes": "glasses",
+    "collar": "necklace",
+    "gargantilla": "choker",
+    "lazo": "ribbon",
+
+    # Cabello y rasgos
+    "pelo largo": "long hair",
+    "pelo corto": "short hair",
+    "coletas": "twintails",
+    "cola de caballo": "ponytail",
+    "trenza": "braid",
+    "flequillo": "bangs",
+    "pelo suelto": "flowing hair",
+    "cabello mojado": "wet hair",
+    "brillo en el cabello": "hair ornament, shiny hair",
+
+    # Escenarios y lugares
+    "playa": "beach, ocean, sand, waves",
+    "mar": "ocean, sea, horizon",
+    "ciudad": "cityscape, street, buildings",
+    "calle": "street, urban, crosswalk",
+    "bosque": "forest, trees, foliage",
+    "montana": "mountains, landscape, sky",
+    "cafeteria": "cafe, coffee shop, interior",
+    "aula": "classroom, school, chalkboard",
+    "habitacion": "bedroom, indoors, cozy",
+    "azotea": "rooftop, sky, fence",
+    "estacion de tren": "train station, platform",
+    "parque": "park, bench, trees",
+    "jardin": "garden, flowers, path",
+    "biblioteca": "library, bookshelves, interior",
+    "festival": "festival, lanterns, crowd",
+    "escenario": "stage, spotlight, concert",
+    "fondo limpio": "simple background, clean background",
+    "fondo blanco": "white background",
+    "fondo oscuro": "dark background",
+
+    # Clima, hora y luz
+    "atardecer": "sunset, golden hour, warm lighting",
+    "amanecer": "sunrise, morning light, soft rays",
+    "dia": "daytime, blue sky, daylight",
+    "tarde": "afternoon, warm light",
+    "noche": "night, moonlight, stars",
+    "lluvia": "rain, wet, umbrella, reflections",
+    "lluvia ligera": "light rain, drizzle, wet",
+    "nieve": "snow, winter, cold",
+    "niebla": "fog, mist, atmospheric",
+    "nublado": "cloudy, overcast",
+    "soleado": "sunny, bright, lens flare",
+    "luz natural": "natural lighting, soft daylight",
+    "contraluz": "backlighting, rim light, silhouette",
+    "neon": "neon lights, cyberpunk, vibrant",
+    "luces calidas": "warm lighting, cozy, lanterns",
+    "sombras suaves": "soft shadows",
+
+    # Estilo y efectos
+    "acuarela": "watercolor, painting, soft edges",
+    "estilo retro": "retro artstyle, 1990s anime, vhs",
+    "captura de anime": "anime screencap, cel shading",
+    "brillo": "sparkle, glinting, glowing",
+    "petalos": "petals, cherry blossoms, wind",
+    "brisa": "wind, flying hair, fluttering clothes",
+    "gotas de sudor": "sweat drops",
+    "mojado": "wet, water droplets",
 }
+
+# Vocabulario NSFW (solo se activa cuando modo_contenido == "nsfw").
+# Vocabulario NSFW ULTRA-EXTREMO + DARK
+# Solo se activa cuando modo_contenido == "nsfw"
+DICCIONARIO_NSFW_ES = {
+    # Desnudez y nivel explícito
+    "desnuda": "completely nude, full frontal, uncensored, detailed swollen dripping cunt, engorged clit, rock hard nipples, gaping exposed asshole, raw vulnerable body, stripped of dignity",
+    "desnudo": "completely nude, full frontal, uncensored, massive veiny throbbing cock, heavy cum-filled balls, thick precum leaking, dominant and threatening nude",
+    "sin ropa": "stripped completely naked, no clothes left, fully exposed raw body, uncensored, helpless and exposed",
+    "completamente desnuda": "completely nude, full frontal, uncensored, legs forced wide, gaping dripping pussy, visible cervix, hard nipples, ruined exposed anus, completely vulnerable",
+    "semidesnuda": "clothes violently ripped off, topless and bottomless, tits out, panties destroyed and pushed aside, body marked and exposed",
+    "pechos descubiertos": "topless, heavy hanging tits fully exposed, huge erect nipples, dark swollen areolae, tits grabbed and deformed roughly",
+    "explicito": "extreme hardcore nsfw, graphic uncensored, brutal explicit sex, detailed destroyed genitals, filthy wet mess, dark and raw",
+    "porno": "hardcore extreme porn, brutal fucking, uncensored graphic, rough penetration, cum-drenched, dark degenerate",
+
+    # Anatomía y encuadres de foco
+    "trasero": "massive fat jiggling ass, extreme ass focus, heavy buttocks spread open, detailed gaping asshole, red and spanked raw, presented for use",
+    "culo": "enormous fat ass, brutal ass focus, cheeks forced apart, gaping ruined asshole, detailed anus, asshole completely wrecked and used",
+    "muslos": "thick soft plush thighs, thigh focus, thighs forced open, wet and trembling, handprints and marks all over, shaking in fear",
+    "entrepierna": "detailed destroyed pussy, gaping cunt stretched wide, juices pouring out, swollen clit, pussy focus, used and ruined hole, sore and abused",
+    "pechos grandes": "enormous heavy hyper tits, fat hanging breasts, extreme breast focus, deep cleavage, nipples pulled and deformed, heavy and vulnerable",
+    "pezones duros": "rock hard long nipples, hugely swollen puffy nipples, dark areolae, glistening, nipples twisted and abused painfully",
+    "rubor intenso": "total mind break ahegao, eyes rolled completely back, tongue hanging long and drooling thick saliva, fucked stupid, tears streaming, broken empty expression",
+
+    # Distintos tamaños de pecho
+    "pechos pequeños": "small perky tits, tiny breasts, petite chest, small nipples, flat chested, fragile and exposed",
+    "pechos medianos": "medium sized breasts, natural tits, soft round breasts, average breasts, vulnerable cleavage",
+    "pechos grandes": "enormous heavy hyper tits, fat hanging breasts, extreme breast focus, deep cleavage, nipples pulled and deformed",
+    "pechos enormes": "gigantic hyper breasts, massive heavy tits, huge hanging udders, extreme breast focus, tits bigger than head, overwhelming",
+    "pechos caidos": "heavy sagging tits, pendulous breasts, long hanging breasts, natural sag, heavy and used",
+    "pechos firmes": "firm perky tits, gravity-defying breasts, tight round breasts, no sag, tense and sensitive",
+    "pechos asimétricos": "uneven breasts, asymmetrical tits, one breast larger, natural imperfect and exposed",
+
+    # Ropa fetiche / provocativa
+    "lenceria": "destroyed slutty lingerie, sheer ripped lace, crotchless and nippleless, straps cutting deep into flesh, ruined and humiliating",
+    "ropa interior": "tiny soaked ruined panties, micro thong yanked deep, bra torn apart, wet and filthy, barely hanging on in defeat",
+    "escote pronunciado": "extreme forced cleavage, tits crushed together, heavy paizuri ready, breasts spilling out violently, exposed and used",
+    "transparencia": "fully transparent wet fabric, nothing left to imagination, nipples and pussy completely visible, lewd and shameful outline",
+    "ropa mojada pegada": "clothes completely soaked and glued to every curve, totally see-through, hard nipples piercing fabric, deep filthy cameltoe, cold and exposed",
+    "tangas": "tiny micro thong buried in cunt, string cutting into flesh, ass completely exposed, thong soaked and ruined",
+    "medias de red": "violently ripped fishnets, torn open pantyhose, holes everywhere, fishnet digging painfully into skin",
+    "arneses": "brutal tight bondage harness, straps cutting deep into skin, heavy collar and leash, full restraints, completely helpless and owned",
+
+    # Poses sexuales
+    "pose sexual": "extreme sexual pose, explicit presenting, legs spread wide, holes exposed, ready to be used against her will",
+    "misionario": "missionary position, legs forced up and open, deep penetration view, face to face, body pinned down and trapped",
+    "doggy": "extreme doggy style, ass up high, face down, back arched hard, holes fully presented, face pressed to the floor",
+    "cowgirl": "cowgirl position, riding hard, tits bouncing violently, looking down, forced to move while being used",
+    "reverse cowgirl": "reverse cowgirl, ass focused, looking back in fear, deep penetration from behind while riding",
+    "full nelson": "full nelson position, legs forced up and open, arms locked, completely restrained and exposed, no escape",
+    "piledriver": "piledriver position, folded in half, ass up, deep brutal angle, body folded and completely controlled",
+    "standing doggy": "standing doggy style, bent over, ass presented, legs shaking, being taken from behind while standing weakly",
+    "legs over shoulders": "legs over shoulders, folded deep, maximum penetration, body completely open and vulnerable",
+    "prone bone": "prone bone, lying flat face down, ass up slightly, deep grinding penetration, body pinned and helpless",
+    "mating press": "mating press, legs pinned back, deep breeding position, body folded and dominated without mercy",
+    "amazon position": "amazon position, woman on top but still dominated, pinning down, aggressive and overwhelming",
+    "spooning": "spooning sex, body pressed tight from behind, deep intimate penetration, trapped in embrace",
+    "bridge position": "bridge position, hips raised high, back arched extreme, deep access, body strained",
+    "folding chair": "folded in half, knees to chest, maximum depth, body completely compressed and trapped",
+    "suspended": "suspended in air, legs held up, body hanging, completely controlled and used with no support",
+
+    # Forcejeo
+    "forcejeo": "desperate struggling, resisting in panic, thrashing body, trying to escape, arms and legs fighting uselessly",
+    "forcejeando": "actively struggling in fear, body twisting, pushing away weakly, resisting while breaking",
+    "resistiendo": "resisting with fading strength, fighting back, trying to close legs, arms pushing in vain",
+    "lucha": "desperate physical struggle, wrestling against stronger force, body fighting while being overpowered",
+    "intentando escapar": "trying to escape in panic, crawling away weakly, reaching for freedom that doesn't exist",
+    "forcejeo inutil": "completely useless struggling, weak resistance, body already giving up, futile thrashing in despair",
+    "forcejeo mientras la penetran": "struggling while being fucked, body fighting against the penetration in panic, desperate squirming",
+    "forcejeo con lagrimas": "struggling while crying, tears and resistance mixed, sobbing and fighting at the same time, breaking",
+
+    # Intimidación
+    "intimidacion": "cold intense intimidation, dominant threatening presence, pure fear in eyes, absolute power imbalance",
+    "intimidando": "actively intimidating, looming over like a predator, aggressive body language, forcing submission through terror",
+    "amenazante": "deeply threatening expression, dark dominant stare, dangerous cold aura, pure fear-inducing presence",
+    "miedo": "genuine deep fear expression, wide terrified eyes, trembling uncontrollably, scared and broken",
+    "sometida por miedo": "submitting purely from fear, frozen in terror, complying out of pure dread, completely broken by intimidation",
+    "mirada intimidante": "cold empty dominant stare, threatening predatory eyes, gaze that freezes, pure intimidation",
+    "intimidacion verbal": "cruel verbal intimidation, cold aggressive talking down, threatening words that break the mind",
+    "intimidacion fisica": "physical intimidation, grabbing with crushing force, looming body, size difference used as pure threat",
+    "terror": "pure visceral terror, extreme fear, panicked wide eyes, body frozen in absolute dread",
+
+    # Fluidos
+    "fluidos": "excessive filthy fluids, body covered in wetness, shiny and disgusting, dripping everywhere",
+    "lubricacion": "heavy forced lubrication, pussy juice pouring from abuse, excessive wetness, soaked in fear",
+    "saliva": "thick saliva and drool, hanging strings, spit covered face, messy and degrading",
+    "sudor": "heavy cold sweat, body covered in fear-sweat, glistening skin, sweaty and trembling",
+    "squirt": "violent involuntary squirting, female ejaculation from overstimulation, liquid spraying, soaked and ashamed",
+    "leche": "thick milk, lactating under stress, milk dripping from nipples, milky and exposed",
+    "precum": "thick precum leaking, sticky precum strings, cock dripping with intent",
+    "flujo": "heavy vaginal discharge mixed with fear, creamy fluids, messy juices running down trembling thighs",
+
+    # Humillación y degradación
+    "humillacion": "deep psychological humiliation, degrading treatment, completely broken pride, reduced to an object",
+    "degradacion": "total cold degradation, treated like trash, worthless empty expression, completely debased and discarded",
+    "insultos": "cruel insults, heavy verbal degradation, called the worst names, psychological destruction",
+    "usada": "used like a disposable toy, fully objectified, treated as nothing but holes, discarded body",
+    "sucia": "filthy and disgusting, covered in mess, ruined and unclean, left in a shameful state",
+    "publica": "public humiliation, exposed in front of others, deep shameful display, watched while completely broken",
+    "escritos en el cuerpo": "cruel body writing, degrading words carved or written on skin, marked as property, permanent humiliation",
+
+    # Expresiones faciales extremas
+    "ahegao": "broken ahegao, eyes rolled back, tongue out long, drooling, fucked beyond reason, empty pleasure",
+    "cara rota": "completely shattered face, deep mind break expression, empty dead eyes, destroyed by pleasure and pain",
+    "orgasmo facial": "overwhelming orgasm face, convulsing in despair, eyes unfocused, mouth open in silent broken scream",
+    "cara de dolor": "raw pain face, gritted teeth, eyes squeezed shut with tears, suffering mixed with forced pleasure",
+    "cara de placer": "overwhelmed unwilling pleasure face, lost in unwanted ecstasy, moaning in defeat",
+    "mirada vacia": "completely empty vacant stare, mind fully broken, no thoughts left, hollow and gone",
+    "lengua afuera": "tongue hanging out limply, long drooling tongue, ahegao of total surrender, saliva dripping endlessly",
+
+    # Actos grupales
+    "gangbang": "brutal dark gangbang, multiple men, completely surrounded, used by many without mercy, holes filled, identity erased",
+    "trio": "dark threesome, two cocks, double overwhelming attention, spit roasted, completely outnumbered",
+    "spitroast": "cruel spitroast, cock in mouth and pussy at the same time, used from both ends, no escape",
+    "doble penetracion": "painful double penetration, both holes filled at once, extreme stretching, body overloaded",
+    "triple penetracion": "brutal triple penetration, all holes filled, completely stuffed beyond limit, total overload",
+    "bukkake": "heavy degrading bukkake, multiple cumshots on face and body, covered until unrecognizable, erased by cum",
+    "train": "passed around coldly, used one after another without pause, continuous fucking, no rest or mercy",
+
+    # Juguetes
+    "juguetes": "cruel sex toys, inserted objects, mechanical relentless stimulation, toy used as weapon",
+    "dildo": "large thick dildo, extreme stretching, deep painful insertion, toy fucking without care",
+    "vibrador": "powerful overstimulating vibrator, intense cruel vibration, forced endless orgasm, broken by pleasure",
+    "plug anal": "thick painful anal plug, stretched asshole, plug buried deep, constant reminder of ownership",
+    "fisting": "brutal fisting, hand buried deep, extreme tearing stretch, fist fucking, hole destroyed",
+    "maquina sexual": "relentless fucking machine, mechanical merciless pounding, endless thrusting, machine-broken",
+
+    # Marcas en el cuerpo
+    "marcas": "dark body marks, deep bruises, handprints, scratches, permanent evidence of use and ownership",
+    "moretones": "dark purple bruises, impact marks, body covered in evidence of violence",
+    "chupetones": "dark possessive hickeys, deep love bites, neck and body marked as claimed",
+    "arañazos": "deep scratches, nail marks, red painful lines, clawed in struggle or possession",
+    "huellas de manos": "deep red handprints, grip marks on ass and tits, evidence of hard grabbing",
+    "cuerda marks": "deep rope marks, painful indentations from bondage, red lines that linger",
+
+    # Roles de poder
+    "dominante": "cold extreme dominant, absolute control, aggressive and detached, taking everything",
+    "sumisa": "completely broken submissive, will destroyed, obedient from fear, accepting everything in silence",
+    "amo": "cruel master, absolute owner, total cold control, treating as pure property",
+    "esclava": "broken slave, owned body, no rights left, complete submission, reduced to property",
+    "depredador": "cold predator, hunting, dangerous and patient, taking by force without emotion",
+
+    # Estado post-uso
+    "usada y tirada": "used and discarded like trash, lying ruined on the floor, cum leaking, completely exhausted and broken",
+    "despues del sexo": "after being used, messy and destroyed, cum covered, holes gaping, completely spent and empty",
+    "agujeros abiertos": "painfully gaping holes, used open, slow to close, ruined and exposed",
+    "temblando": "body trembling uncontrollably, aftershocks of fear and overstimulation, unable to stop shaking",
+    "inconsciente": "fucked unconscious, passed out from intensity and trauma, limp used body, completely gone",
+
+    # Poses y actos explícitos
+    "pose provocativa": "forced presenting pose, back arched hard, ass up high, face down, legs forced wide open, broken and offering",
+    "a cuatro patas": "on all fours in defeat, extreme doggy, ass raised high, face down on the floor, both holes presented for destruction",
+    "mirada seductora": "broken empty stare, half-dead eyes, lip bitten raw, pure defeated lust mixed with fear",
+    "masturbacion": "forced violent masturbation, fingers buried deep and rough, pussy squirting from abuse, clit punished, orgasm face shattered",
+    "sexo": "brutal dark fucking, deep hard pounding, rough vaginal destruction, body shaking in pain and forced pleasure, wet filthy sounds",
+    "sexo oral": "brutal throat fucking, extreme deepthroat, massive throat bulge, messy spit and tears, eyes rolled back, choking in fear",
+    "sexo anal": "brutal anal destruction, deep violent anal pounding, gaping ruined asshole, ass focus, overflowing anal creampie, hole completely wrecked",
+    "corrida": "massive cold cumshot, thick ropes of cum everywhere, face completely covered, cum on tits and ass, heavy degrading bukkake",
+    "creampie": "heavy overflowing creampie, cum pumped deep and forced out, thick cum pouring from used hole, creampie of ownership",
+    "manoseo": "violent possessive groping, tits squeezed and deformed hard, ass grabbed and spread with force, fingers digging deep",
+    "bdsm": "extreme dark bondage, rope cutting into skin, tight ball gag, heavy collar and leash, total cold domination, pain without comfort",
+
+    # Llorando y variaciones
+    "llorando": "crying in despair, tears streaming down face, heavy sobbing, mascara ruined, broken crying from pain and defeat",
+    "llanto": "heavy hopeless sobbing, uncontrollable crying, tears pouring without end, face wet with despair",
+    "lagrimas": "thick tears of defeat streaming, tears running down cheeks, watery broken eyes, tears dripping onto used body",
+    "ojos llorosos": "watery bloodshot eyes full of fear, tears welling constantly, crying eyes that have given up",
+    "llorando de placer": "crying from unwanted overwhelming pleasure, tears of broken ecstasy, sobbing while cumming against her will",
+    "llorando de dolor": "crying from raw pain, tears of agony, sobbing while being destroyed, pain with no relief",
+    "llorando sin parar": "uncontrollable continuous crying, endless tears of despair, sobbing non-stop, face completely soaked in broken tears",
+    "cara llorosa": "tear-stained defeated face, wet crying face, mascara completely ruined, pure despair expression",
+}
+
+DICCIONARIO_ANIME_ES = {**DICCIONARIO_SFW_ES, **DICCIONARIO_NSFW_ES}
 
 _RE_ESPACIOS = re.compile(r"\s+")
 _RE_PARTES_EN = re.compile(r"[,;/]+")
-_CLAVES_ORDENADAS = sorted(DICCIONARIO_ANIME_ES.keys(), key=len, reverse=True)
-_PATRON_DICCIONARIO = re.compile(
-    r"(?<!\w)(?:" + "|".join(re.escape(k) for k in _CLAVES_ORDENADAS) + r")(?!\w)"
-)
+_RE_TOKENS_EN = re.compile(r"[a-z0-9'-]+")
+_PATRONES_CACHE = {}
+
+
+def _sin_tildes(texto):
+    decomp = unicodedata.normalize("NFD", texto)
+    return "".join(ch for ch in decomp if unicodedata.category(ch) != "Mn")
 
 
 def _normalizar_texto(texto):
-    return _RE_ESPACIOS.sub(" ", (texto or "").strip().lower())
+    limpio = _sin_tildes((texto or "").lower())
+    return _RE_ESPACIOS.sub(" ", limpio).strip()
+
+
+def _diccionario_para_modo(modo_contenido):
+    modo = (modo_contenido or "sfw").strip().lower()
+    if modo == "nsfw":
+        return "nsfw", DICCIONARIO_ANIME_ES
+    return "sfw", DICCIONARIO_SFW_ES
+
+
+def _patron_para_modo(modo, diccionario):
+    if modo not in _PATRONES_CACHE:
+        claves = sorted(diccionario.keys(), key=len, reverse=True)
+        _PATRONES_CACHE[modo] = re.compile(
+            r"(?<!\w)(?:" + "|".join(re.escape(k) for k in claves) + r")(?!\w)"
+        )
+    return _PATRONES_CACHE[modo]
 
 
 def _cargar_traductor_cpu(model_id="Helsinki-NLP/opus-mt-es-en"):
@@ -63,14 +396,34 @@ def _cargar_traductor_cpu(model_id="Helsinki-NLP/opus-mt-es-en"):
 
 
 @lru_cache(maxsize=256)
-def _traducir_marian_cached(texto_en_input, model_id="Helsinki-NLP/opus-mt-es-en"):
+def _traducir_marian_cached(texto_es_input, model_id="Helsinki-NLP/opus-mt-es-en"):
     tokenizer, model = _cargar_traductor_cpu(model_id=model_id)
     if tokenizer is None or model is None:
         return None
     with torch.inference_mode():
-        tokens = tokenizer([texto_en_input], return_tensors="pt", padding=True, truncation=True)
+        tokens = tokenizer([texto_es_input], return_tensors="pt", padding=True, truncation=True)
         trad = model.generate(**tokens, max_new_tokens=96)
         return tokenizer.decode(trad[0], skip_special_tokens=True)
+
+
+def _frase_a_tags_en(frase_en):
+    tags = []
+    for parte in _RE_PARTES_EN.split(frase_en):
+        palabras = [
+            tok.strip("'-")
+            for tok in _RE_TOKENS_EN.findall(parte.lower())
+            if tok.strip("'-") and tok.strip("'-") not in _STOPWORDS_EN
+        ]
+        if not palabras:
+            continue
+        if len(palabras) <= 3:
+            tags.append(" ".join(palabras))
+        else:
+            for i in range(0, len(palabras), 2):
+                chunk = " ".join(palabras[i : i + 2])
+                if chunk:
+                    tags.append(chunk)
+    return tags
 
 
 def traducir_idea_a_tags(
@@ -79,40 +432,56 @@ def traducir_idea_a_tags(
     max_tags=32,
     filtrar_estilo=False,
     filtrar_seguridad=False,
+    modo_contenido="sfw",
 ):
-    """Convierte una idea en español a tags en inglés en CPU respetando los interruptores."""
-    limpio = _normalizar_texto(texto_es)
+    """Convierte una idea en español a tags en inglés en CPU según modo sfw/nsfw."""
+    original_limpio = _RE_ESPACIOS.sub(" ", (texto_es or "").strip())
+    limpio = _normalizar_texto(original_limpio)
     if not limpio:
         return "", "vacio", []
 
+    modo_norm, diccionario = _diccionario_para_modo(modo_contenido)
+    patron = _patron_para_modo(modo_norm, diccionario)
+
     tags_detectados = []
+    coincidencias = 0
 
     def _reemplazar_match(match):
+        nonlocal coincidencias
+        coincidencias += 1
         clave = match.group(0)
-        en_tags = DICCIONARIO_ANIME_ES[clave]
+        en_tags = diccionario[clave]
         tags_detectados.extend(t.strip() for t in en_tags.split(",") if t.strip())
         return " "
 
-    restante = _PATRON_DICCIONARIO.sub(_reemplazar_match, limpio)
+    restante = patron.sub(_reemplazar_match, limpio)
     restante = _RE_ESPACIOS.sub(" ", restante).strip(" ,.")
 
-    modo = "diccionario"
-    if restante and usar_modelo_cpu:
+    if not restante:
+        origen = f"diccionario_{modo_norm}"
+    elif usar_modelo_cpu:
         try:
             texto_en = _traducir_marian_cached(restante)
             if texto_en:
-                modo = "marian_cpu+diccionario"
-                for parte in _RE_PARTES_EN.split(texto_en):
-                    tag = _RE_ESPACIOS.sub(" ", parte.strip().lower())
-                    if tag:
-                        tags_detectados.append(tag)
+                tags_detectados.extend(_frase_a_tags_en(texto_en))
+                origen = (
+                    f"marian_cpu+diccionario_{modo_norm}"
+                    if coincidencias
+                    else f"marian_cpu_{modo_norm}"
+                )
             else:
-                modo = "diccionario_fallback"
+                tags_detectados.append(restante)
+                origen = f"diccionario_{modo_norm}_sin_traducir_resto"
         except Exception:
-            modo = "diccionario_fallback"
-
-    if not tags_detectados and restante:
+            tags_detectados.append(restante)
+            origen = f"diccionario_{modo_norm}_fallback"
+    else:
         tags_detectados.append(restante)
+        origen = (
+            f"diccionario_{modo_norm}_parcial"
+            if coincidencias
+            else f"sin_traducir_es_{modo_norm}"
+        )
 
     vistos = set()
     candidatos = []
@@ -130,4 +499,4 @@ def traducir_idea_a_tags(
         filtrar_estilo=filtrar_estilo,
         filtrar_seguridad=filtrar_seguridad,
     )
-    return tags_finales, modo, bloqueados
+    return tags_finales, origen, bloqueados
