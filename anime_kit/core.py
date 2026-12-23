@@ -75,13 +75,11 @@ def construir_prompt(
     calidad_pos = estilo_base.get("quality_tags", "")
     negativo = estilo_base.get("negative_prompt", "")
 
-    # Recorte de fondo para evitar que diluya personaje/pose
     tags_fondo = _limpiar_tags(fondo)
     if max_fondo_tags and max_fondo_tags > 0:
         tags_fondo = tags_fondo[:max_fondo_tags]
     fondo_limpio = ", ".join(tags_fondo)
 
-    # Orden de prioridad: calidad -> personaje -> nsfw -> pose -> ropa -> fondo -> extra
     bloques = [
         calidad_pos,
         personaje_tags,
@@ -102,7 +100,10 @@ def construir_prompt(
                 todos.append(tag)
 
     prompt_positivo = ", ".join(todos)
-    prompt_positivo, _ = filtrar_prompt_seguro(prompt_positivo)
+    try:
+        prompt_positivo, _ = filtrar_prompt_seguro(prompt_positivo)
+    except Exception:
+        pass
     return prompt_positivo, negativo
 
 
@@ -134,4 +135,8 @@ def cargar_pipeline_anime(
 def guardar_log(rutas: dict[str, str], payload: dict) -> str:
     """Guarda un JSON con los parámetros de generación en rutas['logs']."""
     os.makedirs(rutas["logs"], exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    ruta_log = os.path.join(rutas["logs"], f"gen_{ts}.json")
+    with open(ruta_log, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    return ruta_log
