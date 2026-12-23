@@ -9,6 +9,8 @@ from .core import (
     iniciar_entorno,
     registrar_metadata,
 )
+from .safety import PALABRAS_BLOQUEADAS_SEGURIDAD, TAGS_BLOQUEADOS_ESTILO, filtrar_prompt_seguro
+from .translator import DICCIONARIO_ANIME_ES, traducir_idea_a_tags
 
 __all__ = [
     "iniciar_entorno",
@@ -19,5 +21,10 @@ __all__ = [
     "construir_prompt",
     "registrar_metadata",
     "generar_imagen",
+    "filtrar_prompt_seguro",
+    "TAGS_BLOQUEADOS_ESTILO",
+    "PALABRAS_BLOQUEADAS_SEGURIDAD",
+    "traducir_idea_a_tags",
+    "DICCIONARIO_ANIME_ES",
     "lanzar_interfaz",
 ]
