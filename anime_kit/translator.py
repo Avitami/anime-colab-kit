@@ -15,6 +15,47 @@ _STOPWORDS_EN = frozenset({
     "some", "into", "out", "over", "under", "around", "while", "during",
 })
 
+_STOPWORDS_ES = frozenset({
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al",
+    "a", "en", "con", "sin", "por", "para", "sobre", "entre", "hacia", "desde",
+    "que", "como", "muy", "mas", "poco", "algo", "su", "sus", "mi", "tu", "y", "o",
+})
+
+_RE_ESPACIOS = re.compile(r"\s+")
+_RE_PARTES_EN = re.compile(r"[,;/]+")
+_RE_TOKENS_EN = re.compile(r"[a-z0-9'-]+")
+_PATRONES_CACHE = {}
+
+
+def _sin_tildes(texto):
+    decomp = unicodedata.normalize("NFD", texto)
+    return "".join(ch for ch in decomp if unicodedata.category(ch) != "Mn")
+
+
+def _normalizar_texto(texto):
+    limpio = _sin_tildes((texto or "").lower())
+    return _RE_ESPACIOS.sub(" ", limpio).strip()
+
+
+def _normalizar_claves_dict(diccionario):
+    """Normaliza claves sin modificar los valores originales."""
+    normalizado = {}
+    for clave, valor in diccionario.items():
+        clave_norm = _normalizar_texto(clave)
+        if clave_norm:
+            normalizado[clave_norm] = valor
+    return normalizado
+
+
+def _limpiar_restante_es(texto):
+    palabras = [
+        p.strip(" ,.;:!?¿¡")
+        for p in _RE_ESPACIOS.split(texto or "")
+        if p.strip(" ,.;:!?¿¡") and p.strip(" ,.;:!?¿¡") not in _STOPWORDS_ES
+    ]
+    return " ".join(palabras)
+
+
 # Vocabulario SFW (claves normalizadas sin tildes ni mayúsculas).
 DICCIONARIO_SFW_ES = {
     # Encuadres y composición
@@ -171,6 +212,66 @@ DICCIONARIO_SFW_ES = {
     "mojado": "wet, water droplets",
 }
 
+# Encuadre, cámara y composición (funciona en modo SFW y NSFW).
+DICCIONARIO_CAMARA_ES = {
+    "plano contrapicado": "from below, low angle, dynamic angle",
+    "desde muy abajo": "from below, low angle, dynamic angle",
+    "plano picado": "from above, high angle",
+    "primerisimo primer plano": "extreme close-up, face focus",
+    "plano holandes": "dutch angle",
+    "camara inclinada": "dutch angle",
+    "ojo de pez": "fisheye",
+    "profundidad de campo": "depth of field, bokeh",
+    "fondo desenfocado": "depth of field, bokeh",
+    "gran angular": "wide shot, wide angle",
+    "vista de pajaro": "bird's eye view, from above",
+    "plano detalle": "close-up, macro focus",
+    "perfil": "profile, side view",
+}
+
+# Iluminación y atmósfera (alto impacto visual en animagine-xl-3.1).
+DICCIONARIO_LUZ_ATMOSFERA_ES = {
+    "luz de ventana": "sunlight, window shadow, dappled sunlight",
+    "luz de vela": "candlelight, dim lighting, warm light",
+    "luz calida tenue": "candlelight, dim lighting, warm light",
+    "luz de luna": "moonlight, night, blue lighting",
+    "luz dramatica": "dramatic lighting, chiaroscuro, high contrast",
+    "contraluz fuerte": "backlighting, rim light, lens flare",
+    "atardecer dorado": "sunset, golden hour, orange sky",
+    "ambiente oscuro": "dark, moody lighting, deep shadows",
+    "luz de neon": "neon lights, colorful lighting, night",
+    "hora azul": "twilight, blue hour, soft ambient light",
+    "rayos de sol": "god rays, crepuscular rays, sunlight",
+    "luz suave": "soft lighting, diffused light",
+}
+
+# Redirecciones coloquiales -> clave canónica existente en los diccionarios.
+DICCIONARIO_SINONIMOS_ES = {
+    "mira a la camara": "mirando a camara",
+    "viendo a la camara": "mirando a camara",
+    "mirando a la camara": "mirando a camara",
+    "sonriendo": "sonrisa",
+    "cabello largo": "pelo largo",
+    "cabello corto": "pelo corto",
+    "de noche": "noche",
+    "de dia": "dia",
+    "fondo borroso": "fondo desenfocado",
+    "toma cercana": "primer plano",
+    "toma abierta": "plano general",
+    "desde el suelo": "plano contrapicado",
+    "luz de atardecer": "atardecer dorado",
+    "poca luz": "ambiente oscuro",
+    "chica": "",
+}
+
+# Exclusiones rápidas desde español -> se suman al negative_prompt.
+DICCIONARIO_CALIDAD_NEGATIVA_ES = {
+    "sin fondo": "detailed background, cluttered background",
+    "sin texto": "text, watermark, signature, speech bubble",
+    "estilo limpio": "messy lines, sketch, rough draft",
+    "sin censura de barra": "mosaic censoring, bar censor",
+}
+
 # Vocabulario NSFW (solo se activa cuando modo_contenido == "nsfw").
 # Vocabulario NSFW ULTRA-EXTREMO + DARK
 # Solo se activa cuando modo_contenido == "nsfw"
@@ -190,14 +291,13 @@ DICCIONARIO_NSFW_ES = {
     "culo": "enormous fat ass, brutal ass focus, cheeks forced apart, gaping ruined asshole, detailed anus, asshole completely wrecked and used",
     "muslos": "thick soft plush thighs, thigh focus, thighs forced open, wet and trembling, handprints and marks all over, shaking in fear",
     "entrepierna": "detailed destroyed pussy, gaping cunt stretched wide, juices pouring out, swollen clit, pussy focus, used and ruined hole, sore and abused",
-    "pechos grandes": "enormous heavy hyper tits, fat hanging breasts, extreme breast focus, deep cleavage, nipples pulled and deformed, heavy and vulnerable",
     "pezones duros": "rock hard long nipples, hugely swollen puffy nipples, dark areolae, glistening, nipples twisted and abused painfully",
     "rubor intenso": "total mind break ahegao, eyes rolled completely back, tongue hanging long and drooling thick saliva, fucked stupid, tears streaming, broken empty expression",
 
     # Distintos tamaños de pecho
     "pechos pequeños": "small perky tits, tiny breasts, petite chest, small nipples, flat chested, fragile and exposed",
     "pechos medianos": "medium sized breasts, natural tits, soft round breasts, average breasts, vulnerable cleavage",
-    "pechos grandes": "enormous heavy hyper tits, fat hanging breasts, extreme breast focus, deep cleavage, nipples pulled and deformed",
+    "pechos grandes": "enormous heavy hyper tits, fat hanging breasts, extreme breast focus, deep cleavage, nipples pulled and deformed, heavy and vulnerable",
     "pechos enormes": "gigantic hyper breasts, massive heavy tits, huge hanging udders, extreme breast focus, tits bigger than head, overwhelming",
     "pechos caidos": "heavy sagging tits, pendulous breasts, long hanging breasts, natural sag, heavy and used",
     "pechos firmes": "firm perky tits, gravity-defying breasts, tight round breasts, no sag, tense and sensitive",
@@ -343,29 +443,37 @@ DICCIONARIO_NSFW_ES = {
     "cara llorosa": "tear-stained defeated face, wet crying face, mascara completely ruined, pure despair expression",
 }
 
-DICCIONARIO_ANIME_ES = {**DICCIONARIO_SFW_ES, **DICCIONARIO_NSFW_ES}
+_CAMARA_IDX = _normalizar_claves_dict(DICCIONARIO_CAMARA_ES)
+_LUZ_IDX = _normalizar_claves_dict(DICCIONARIO_LUZ_ATMOSFERA_ES)
+_SINONIMOS_IDX = _normalizar_claves_dict(DICCIONARIO_SINONIMOS_ES)
+_NEGATIVOS_IDX = _normalizar_claves_dict(DICCIONARIO_CALIDAD_NEGATIVA_ES)
 
-_RE_ESPACIOS = re.compile(r"\s+")
-_RE_PARTES_EN = re.compile(r"[,;/]+")
-_RE_TOKENS_EN = re.compile(r"[a-z0-9'-]+")
-_PATRONES_CACHE = {}
+_SFW_IDX = {
+    **_normalizar_claves_dict(DICCIONARIO_SFW_ES),
+    **_CAMARA_IDX,
+    **_LUZ_IDX,
+}
+_NSFW_IDX = _normalizar_claves_dict(DICCIONARIO_NSFW_ES)
+DICCIONARIO_ANIME_ES = {**_SFW_IDX, **_NSFW_IDX}
 
-
-def _sin_tildes(texto):
-    decomp = unicodedata.normalize("NFD", texto)
-    return "".join(ch for ch in decomp if unicodedata.category(ch) != "Mn")
-
-
-def _normalizar_texto(texto):
-    limpio = _sin_tildes((texto or "").lower())
-    return _RE_ESPACIOS.sub(" ", limpio).strip()
+_PATRON_SINONIMOS = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(k) for k in sorted(_SINONIMOS_IDX, key=len, reverse=True)) + r")(?!\w)"
+)
+_PATRON_NEGATIVOS = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(k) for k in sorted(_NEGATIVOS_IDX, key=len, reverse=True)) + r")(?!\w)"
+)
 
 
 def _diccionario_para_modo(modo_contenido):
     modo = (modo_contenido or "sfw").strip().lower()
     if modo == "nsfw":
         return "nsfw", DICCIONARIO_ANIME_ES
-    return "sfw", DICCIONARIO_SFW_ES
+    return "sfw", _SFW_IDX
+
+
+def obtener_diccionario_efectivo(modo_contenido="sfw"):
+    """Devuelve el modo normalizado y el diccionario activo para ese modo."""
+    return _diccionario_para_modo(modo_contenido)
 
 
 def _patron_para_modo(modo, diccionario):
@@ -375,6 +483,19 @@ def _patron_para_modo(modo, diccionario):
             r"(?<!\w)(?:" + "|".join(re.escape(k) for k in claves) + r")(?!\w)"
         )
     return _PATRONES_CACHE[modo]
+
+
+def _preprocesar_sinonimos_y_negativos(texto_norm):
+    negativos_detectados = []
+
+    def _capturar_neg(match):
+        clave = match.group(0)
+        negativos_detectados.extend(t.strip() for t in _NEGATIVOS_IDX[clave].split(",") if t.strip())
+        return " "
+
+    sin_neg = _PATRON_NEGATIVOS.sub(_capturar_neg, texto_norm)
+    con_sin = _PATRON_SINONIMOS.sub(lambda m: f" {_SINONIMOS_IDX[m.group(0)]} ", sin_neg)
+    return _RE_ESPACIOS.sub(" ", con_sin).strip(" ,."), negativos_detectados
 
 
 def _cargar_traductor_cpu(model_id="Helsinki-NLP/opus-mt-es-en"):
@@ -426,7 +547,18 @@ def _frase_a_tags_en(frase_en):
     return tags
 
 
-def traducir_idea_a_tags(
+def _aplicar_filtro_seguro(texto, filtrar_estilo, filtrar_seguridad):
+    try:
+        return filtrar_prompt_seguro(
+            texto,
+            filtrar_estilo=filtrar_estilo,
+            filtrar_seguridad=filtrar_seguridad,
+        )
+    except TypeError:
+        return filtrar_prompt_seguro(texto)
+
+
+def traducir_idea_a_tags_detalle(
     texto_es,
     usar_modelo_cpu=False,
     max_tags=32,
@@ -434,12 +566,19 @@ def traducir_idea_a_tags(
     filtrar_seguridad=False,
     modo_contenido="sfw",
 ):
-    """Convierte una idea en español a tags en inglés en CPU según modo sfw/nsfw."""
+    """Convierte una idea en español a tags en inglés y devuelve detalle + sin_traducir."""
     original_limpio = _RE_ESPACIOS.sub(" ", (texto_es or "").strip())
     limpio = _normalizar_texto(original_limpio)
     if not limpio:
-        return "", "vacio", []
+        return {
+            "tags": "",
+            "origen": "vacio",
+            "bloqueados": [],
+            "sin_traducir": "",
+            "negativos_extra": "",
+        }
 
+    limpio, negativos_extra = _preprocesar_sinonimos_y_negativos(limpio)
     modo_norm, diccionario = _diccionario_para_modo(modo_contenido)
     patron = _patron_para_modo(modo_norm, diccionario)
 
@@ -454,14 +593,14 @@ def traducir_idea_a_tags(
         tags_detectados.extend(t.strip() for t in en_tags.split(",") if t.strip())
         return " "
 
-    restante = patron.sub(_reemplazar_match, limpio)
-    restante = _RE_ESPACIOS.sub(" ", restante).strip(" ,.")
+    restante_crudo = patron.sub(_reemplazar_match, limpio)
+    sin_traducir = _limpiar_restante_es(restante_crudo)
 
-    if not restante:
+    if not sin_traducir:
         origen = f"diccionario_{modo_norm}"
     elif usar_modelo_cpu:
         try:
-            texto_en = _traducir_marian_cached(restante)
+            texto_en = _traducir_marian_cached(sin_traducir)
             if texto_en:
                 tags_detectados.extend(_frase_a_tags_en(texto_en))
                 origen = (
@@ -470,13 +609,10 @@ def traducir_idea_a_tags(
                     else f"marian_cpu_{modo_norm}"
                 )
             else:
-                tags_detectados.append(restante)
-                origen = f"diccionario_{modo_norm}_sin_traducir_resto"
+                origen = f"diccionario_{modo_norm}_sin_marian"
         except Exception:
-            tags_detectados.append(restante)
             origen = f"diccionario_{modo_norm}_fallback"
     else:
-        tags_detectados.append(restante)
         origen = (
             f"diccionario_{modo_norm}_parcial"
             if coincidencias
@@ -494,9 +630,35 @@ def traducir_idea_a_tags(
         if len(candidatos) >= max_tags:
             break
 
-    tags_finales, bloqueados = filtrar_prompt_seguro(
+    tags_finales, bloqueados = _aplicar_filtro_seguro(
         ", ".join(candidatos),
         filtrar_estilo=filtrar_estilo,
         filtrar_seguridad=filtrar_seguridad,
     )
-    return tags_finales, origen, bloqueados
+    return {
+        "tags": tags_finales,
+        "origen": origen,
+        "bloqueados": bloqueados,
+        "sin_traducir": sin_traducir,
+        "negativos_extra": ", ".join(dict.fromkeys(negativos_extra)),
+    }
+
+
+def traducir_idea_a_tags(
+    texto_es,
+    usar_modelo_cpu=False,
+    max_tags=32,
+    filtrar_estilo=False,
+    filtrar_seguridad=False,
+    modo_contenido="sfw",
+):
+    """Mantiene la firma de 3 valores para compatibilidad hacia atrás."""
+    res = traducir_idea_a_tags_detalle(
+        texto_es=texto_es,
+        usar_modelo_cpu=usar_modelo_cpu,
+        max_tags=max_tags,
+        filtrar_estilo=filtrar_estilo,
+        filtrar_seguridad=filtrar_seguridad,
+        modo_contenido=modo_contenido,
+    )
+    return res["tags"], res["origen"], res["bloqueados"]
